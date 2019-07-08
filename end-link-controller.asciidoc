@@ -1,0 +1,84 @@
+The dynamixel_command controller is a service call which means that when the global ROS program sends a position to the controller the whole program is interrupted till the controller is finished executing the position command, which is dreadful since the program then isn’t able to do anything else. Which is why a translation node has been made which subscribes to a topic which sends the position in radians, translates it to a positional value and publishes it to the controller service which moves the motor. 
+
+#!/usr/bin/env python
+
+import rospy
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+from dynamixel_workbench_msgs.srv import DynamixelCommand
+from std_msgs.msg import Float64
+import math
+
+class EndLinkController():
+    def __init__(self):
+        self.goal_sub = rospy.Subscriber("~goal", Float64, self.goal_callback)
+        rospy.loginfo("Waiting for dynamixel Service")
+        rospy.wait_for_service('/dynamixel_workbench/dynamixel_command')
+	rospy.loginfo("Found service")
+        self.dynamixel_srv = rospy.ServiceProxy(
+            '/dynamixel_workbench/dynamixel_command', DynamixelCommand)
+
+    def goal_callback(self, goal_angle_rad):
+
+        if goal_angle_rad.data >= -math.pi and goal_angle_rad.data <= math.pi:
+            rospy.loginfo(
+                "Setting end_link to goal position {}".format(goal_angle_rad.data))
+            self.dynamixel_srv('', 1, 'Goal_Position',
+                               self.angle_to_position(goal_angle_rad.data))
+        else:
+            rospy.logerr("Goal out of range: -pi to +pi")
+
+    def angle_to_position(self, angle_rad):
+        setpoint = (angle_rad + math.pi) * (4095 / (2*math.pi))
+	rospy.loginfo("setpoint {}".format(setpoint))
+
+        return setpoint
+
+
+if __name__ == '__main__':
+    try:
+        rospy.init_node('end_link_controller')
+        controller = EndLinkController()
+        rospy.spin()
+    except rospy.ROSInterruptException:
+        pass
+
+The 'end_link_controller' subscribes to the "~goal" topic on where the angle of the end link is posted.
+	self.goal_sub = rospy.Subscriber("~goal", Float64, self.goal_callback)
+Check if the service '/dynamixel_workbench/dynamixel_command' is running and when the service has been found return "Found service".
+        self.goal_sub = rospy.Subscriber("~goal", Float64, self.goal_callback)
+        rospy.loginfo("Waiting for dynamixel Service")
+        rospy.wait_for_service('/dynamixel_workbench/dynamixel_command')
+	rospy.loginfo("Found service")
+
+If there is no "Found service" returned please check if the dynamixel_workbench_controllers is running. This is launched by opening a terminal and launching the controller. And be sure to check if the correct port is used and the correct baud rate. Also check the basic.yaml file to see if all dynamixel are properly configured.
+	roslaunch dynamixel_workbench dynamixel_workbench_controllers
+The callback first checks if the received angle is between the limits of -pi and +pi.
+    def goal_callback(self, goal_angle_rad):
+
+        if goal_angle_rad.data >= -math.pi and goal_angle_rad.data <= math.pi:
+
+        else:
+            rospy.logerr("Goal out of range: -pi to +pi")
+If the angle is in range the angle to which the motor is set gets printed and the service gets called and executed.
+    rospy.loginfo(
+        "Setting end_link to goal position {}".format(goal_angle_rad.data))
+    self.dynamixel_srv('', 1, 'Goal_Position',
+                       self.angle_to_position(goal_angle_rad.data))
+
+This service has in the following syntax and is served by the 'single_dynamixel_monitor' node. So to use the service the id of the dynamixel needs to be supplied as well as the correct address on which the value needs to be written, in this case 'Goal_Position', and lastly but most important the actual value which the motor is supposed to go to.
+string command
+
+uint8 id
+string addr_name
+int32 value
+
+---
+
+bool comm_result
+to be able to use the angles from the "~goal" the angle in radiants needs to be translated to a setpoint which the dynamixel can use.
+def angle_to_position(self, angle_rad):
+        setpoint = (angle_rad + math.pi) * (4095 / (2*math.pi))
+	##setpoint = angle_rad * 651.899 + 2048
+	rospy.loginfo("setpoint {}".format(setpoint))
+
+        return setpoint
